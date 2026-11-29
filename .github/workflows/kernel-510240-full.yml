@@ -182,6 +182,61 @@ jobs:
         make ARCH=arm64 LLVM=1 LLVM_IAS=1 \
           CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
           LOCALVERSION= ${{ env.DEFCONFIG }}
+
+        # ---- 打开屏幕日志输出 ----------------------------------------
+        # 上游 defconfig 关掉了 FRAMEBUFFER_CONSOLE，导致内核日志只有一个
+        # 去处：串口。而 LK 传入 mtk_printk_ctrl.disable_uart=1 把串口也禁了，
+        # 结果内核无论卡在哪里，屏幕和串口都看不到任何东西。
+        # 打开 fbcon 后 console=tty0 才真正生效，日志直接画在屏幕上。
+        echo "=== enabling framebuffer console for on-screen logs ==="
+        ./scripts/config \
+          --enable CONFIG_FRAMEBUFFER_CONSOLE \
+          --enable CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY \
+          --enable CONFIG_FRAMEBUFFER_CONSOLE_ROTATION \
+          --enable CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER \
+          --enable CONFIG_FONT_SUPPORT \
+          --enable CONFIG_FONTS \
+          --enable CONFIG_FONT_8x16 \
+          --enable CONFIG_FONT_8x8 \
+          --enable CONFIG_FONT_TER16x32 \
+          --enable CONFIG_VT \
+          --enable CONFIG_VT_CONSOLE \
+          --enable CONFIG_DUMMY_CONSOLE \
+          --set-val CONFIG_LOG_BUF_SHIFT 20 \
+          --enable CONFIG_MAGIC_SYSRQ
+
+        # 让内核在最早期就把 printk 送到 framebuffer，而不是等 fbcon
+        # 正式接管（那要几百毫秒）。simple-framebuffer 由 DTB 提供。
+        ./scripts/config \
+          --enable CONFIG_FB_SIMPLE \
+          --enable CONFIG_DRM_FBDEV_EMULATION 2>/dev/null || true
+
+        # EXTRA_FIRMWARE_DIR 必须指到真实目录，否则 Himax 固件编不进去。
+        # 仓库里固件直接放在 firmware/ 下（不是 firmware/zpd1203/）。
+        if [ -d firmware/zpd1203 ]; then
+          FW_DIR="$PWD/firmware/zpd1203"
+        else
+          FW_DIR="$PWD/firmware"
+        fi
+        echo "EXTRA_FIRMWARE_DIR -> $FW_DIR"
+        ./scripts/config --set-str EXTRA_FIRMWARE_DIR "$FW_DIR"
+
+        make ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+          CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+          LOCALVERSION= olddefconfig
+
+        echo ""
+        echo "=== verify the options actually stuck ==="
+        for opt in CONFIG_FRAMEBUFFER_CONSOLE CONFIG_FONT_TER16x32 CONFIG_VT_CONSOLE \
+                   CONFIG_FB_SIMPLE CONFIG_SERIAL_8250_CONSOLE; do
+          printf '  %s\n' "$(grep -E "^${opt}=|^# ${opt} is not set" .config || echo "${opt}=(absent)")"
+        done
+
+        echo ""
+        echo "=== firmware dir ==="
+        grep EXTRA_FIRMWARE .config || true
+        ls -l "$FW_DIR"/Himax_firmware*.bin 2>/dev/null || echo "  [!] Himax firmware missing"
+
         grep -E 'CONFIG_KSU=|CONFIG_EXTRA_FIRMWARE|CONFIG_LOCALVERSION=|CONFIG_MTK_COMBO' .config | head -20
 
     - name: Build kernel Image.gz + DTB
