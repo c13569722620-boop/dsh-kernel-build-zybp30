@@ -68,7 +68,9 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    orig_len = len(data)
+    # The payload size is the partition size minus the footer size (64 bytes).
+    # This is the "original_image_size" that goes into the AVB footer.
+    orig_len = part - AVB_FOOTER_SIZE
 
     if not args.no_avb:
         # Strip any pre-existing footer at the very end (already zero-padded
