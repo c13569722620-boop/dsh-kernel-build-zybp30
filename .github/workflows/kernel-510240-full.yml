@@ -19,6 +19,9 @@ env:
   C_CONNFEM: b40ab0fd746016c6a8d6f2d55ae9c98edc797981
   C_ADAPTOR: 6c5a97726c86d1cf6da6d38387b6b2abe118a0ea
   C_GEN4M: f72d1f101aae82da581add5e4cf87d52f5174c0f
+  # fbcon 占着 /dev/fb0 会让 SurfaceFlinger 无法接管显示。
+  # 只在排查启动问题时设成 1；日志靠 pstore/ramoops 也能拿到。
+  ENABLE_FBCON: "0"
 
 jobs:
   build:
@@ -183,33 +186,43 @@ jobs:
           CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
           LOCALVERSION= ${{ env.DEFCONFIG }}
 
-        # ---- 打开屏幕日志输出 ----------------------------------------
-        # 上游 defconfig 关掉了 FRAMEBUFFER_CONSOLE，导致内核日志只有一个
-        # 去处：串口。而 LK 传入 mtk_printk_ctrl.disable_uart=1 把串口也禁了，
-        # 结果内核无论卡在哪里，屏幕和串口都看不到任何东西。
-        # 打开 fbcon 后 console=tty0 才真正生效，日志直接画在屏幕上。
-        echo "=== enabling framebuffer console for on-screen logs ==="
-        ./scripts/config \
-          --enable CONFIG_FRAMEBUFFER_CONSOLE \
-          --enable CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY \
-          --enable CONFIG_FRAMEBUFFER_CONSOLE_ROTATION \
-          --enable CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER \
-          --enable CONFIG_FONT_SUPPORT \
-          --enable CONFIG_FONTS \
-          --enable CONFIG_FONT_8x16 \
-          --enable CONFIG_FONT_8x8 \
-          --enable CONFIG_FONT_TER16x32 \
-          --enable CONFIG_VT \
-          --enable CONFIG_VT_CONSOLE \
-          --enable CONFIG_DUMMY_CONSOLE \
-          --set-val CONFIG_LOG_BUF_SHIFT 20 \
-          --enable CONFIG_MAGIC_SYSRQ
+        # ---- 屏幕日志输出：默认关闭 ----------------------------------
+        # 打开 fbcon 能让内核日志直接画在屏幕上，方便定位启动问题。
+        # 但它同时会永久占用 /dev/fb0：Android 的 SurfaceFlinger 起来后
+        # 无法接管显示，屏幕会一直停在滚动的内核日志上。
+        # 所以默认关闭。需要排查启动问题时手动把 ENABLE_FBCON 设成 1。
+        #
+        # 关掉 fbcon 也能拿到日志：MTK 通过 ramoops/pstore 把 printk 写进
+        # preloader 预留的 aee_debug_kinfo 区（LK 用 cmdline 传
+        # ramoops.mem_address=0x4d010000 ramoops.mem_size=0xe0000），
+        # 掉电不丢，深刷读 expdb 就能看到完整内核日志。
+        ENABLE_FBCON="${{ env.ENABLE_FBCON }}"
+        echo "ENABLE_FBCON=${ENABLE_FBCON:-0}"
 
-        # 让内核在最早期就把 printk 送到 framebuffer，而不是等 fbcon
-        # 正式接管（那要几百毫秒）。simple-framebuffer 由 DTB 提供。
+        if [ "$ENABLE_FBCON" = "1" ]; then
+          echo "=== enabling framebuffer console (debug only) ==="
+          ./scripts/config \
+            --enable CONFIG_FRAMEBUFFER_CONSOLE \
+            --enable CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY \
+            --enable CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER \
+            --enable CONFIG_FONT_SUPPORT \
+            --enable CONFIG_FONTS \
+            --enable CONFIG_FONT_8x16 \
+            --enable CONFIG_VT_CONSOLE
+        else
+          echo "=== framebuffer console stays disabled (Android owns fb0) ==="
+          ./scripts/config --disable CONFIG_FRAMEBUFFER_CONSOLE
+        fi
+
+        # pstore/ramoops 必须开启，这是关掉 fbcon 后唯一的日志出口。
         ./scripts/config \
+          --enable CONFIG_PSTORE \
+          --enable CONFIG_PSTORE_RAM \
+          --enable CONFIG_PSTORE_CONSOLE \
+          --enable CONFIG_PSTORE_PMSG \
+          --enable CONFIG_PSTORE_DEFLATE_COMPRESS \
           --enable CONFIG_FB_SIMPLE \
-          --enable CONFIG_DRM_FBDEV_EMULATION 2>/dev/null || true
+          --set-val CONFIG_LOG_BUF_SHIFT 20
 
         # EXTRA_FIRMWARE_DIR 必须指到真实目录，否则 Himax 固件编不进去。
         # 仓库里固件直接放在 firmware/ 下（不是 firmware/zpd1203/）。
@@ -227,8 +240,8 @@ jobs:
 
         echo ""
         echo "=== verify the options actually stuck ==="
-        for opt in CONFIG_FRAMEBUFFER_CONSOLE CONFIG_FONT_TER16x32 CONFIG_VT_CONSOLE \
-                   CONFIG_FB_SIMPLE CONFIG_SERIAL_8250_CONSOLE; do
+        for opt in CONFIG_FRAMEBUFFER_CONSOLE CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE \
+                   CONFIG_FB_SIMPLE CONFIG_VT_CONSOLE; do
           printf '  %s\n' "$(grep -E "^${opt}=|^# ${opt} is not set" .config || echo "${opt}=(absent)")"
         done
 
