@@ -261,8 +261,12 @@ jobs:
         # drivers/power/supply/ 全目录搜索结果为 0。不补桩就会 undefined reference。
         # 5.10 由 mtk_chg_type_det.c 通过 power_supply_set_property 自己管 BC1.2，
         # 不需要 AP 手动抢引脚，所以空实现语义正确。
+        # 注意：这一步前面已经 cd kernel-source，所以 tools/ 不能用相对路径，
+        # 否则会去找 kernel-source/tools/（不存在）。用 $GITHUB_WORKSPACE 定位仓库根。
+        TOOLS="$GITHUB_WORKSPACE/tools"
+
         echo "=== patch sgm415xx.c: add Charger_Detect_Init/Release stubs ==="
-        python3 tools/patch_sgm.py drivers/power/supply/sgm415xx.c
+        python3 "$TOOLS/patch_sgm.py" drivers/power/supply/sgm415xx.c
         grep -n "Charger_Detect_Init\|Charger_Detect_Release" drivers/power/supply/sgm415xx.c | head
 
         # sgm415xx.c 还 include 了 "tcpm.h"，那个头在
@@ -284,10 +288,11 @@ jobs:
         # bc12_sel = <2> 让 CTD 走 MTK_CTD_BY_EXTCHG 分支。
         echo ""
         echo "=== inject sgm41510 node into DTS ==="
-        python3 tools/gen_sgm_dtsi.py "$PWD/zpd1203-sgm41510.dtsi"
-        python3 tools/inject_sgm_dts.py \
+        python3 "$TOOLS/gen_sgm_dtsi.py" "$GITHUB_WORKSPACE/zpd1203-sgm41510.dtsi" \
+          "$GITHUB_WORKSPACE/boot_a.img"
+        python3 "$TOOLS/inject_sgm_dts.py" \
           arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dts \
-          "$PWD/zpd1203-sgm41510.dtsi"
+          "$GITHUB_WORKSPACE/zpd1203-sgm41510.dtsi"
         echo "--- 注入后的 include 列表 ---"
         grep -n '#include' arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dts
         echo "--- sgm41510 节点 ---"
