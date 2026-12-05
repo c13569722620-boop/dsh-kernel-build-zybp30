@@ -129,6 +129,16 @@ lines.append(" * 枚举顺序见 mtk_chg_type_det.c:53-57: SUBPMIC=0, MAINPMIC=1
 lines.append(" */")
 lines.append("")
 lines.append("&i2c5 {")
+lines.append("\t/*")
+lines.append("\t * 原厂 boot_a.img 的 i2c5 是 400kHz（clock-frequency = 0x61a80），")
+lines.append("\t * 但 mt6370.dtsi 把这条总线改成了 1MHz。SGM41510 的 i2c 上限就是")
+lines.append("\t * 400kHz，跑 1MHz 会通信失败，所以这里显式改回来。")
+lines.append("\t * clock-div 也按原厂设成 5。")
+lines.append("\t */")
+lines.append("\tclock-frequency = <400000>;")
+lines.append("\tclock-div = <5>;")
+lines.append("\tstatus = \"okay\";")
+lines.append("")
 lines.append("\tsgm41510: sgm41510@6b {")
 
 def emit(name, val, prefix=None):
@@ -185,17 +195,9 @@ lines.append("\t\t%-36s = <2>;" % "bc12_sel")
 
 lines.append("\t};")
 lines.append("};")
-lines.append("")
-lines.append("/*")
-lines.append(" * 同时把 mt6370 保持 disabled：这台机器没有 MT6370 子 PMIC，")
-lines.append(" * 用的是 sgm41510 @ i2c5 0x6b。minimal.dts 里已经 disable 了，")
-lines.append(" * 这里再声明一次防止被其它 dtsi 覆盖回来。")
-lines.append(" */")
-lines.append("&mt6370 {")
-lines.append("\tstatus = \"disabled\";")
-lines.append("};")
 
 txt = "\n".join(lines) + "\n"
+
 with open(OUT, "w", encoding="utf-8", newline="\n") as f:
     f.write(txt)
 
