@@ -224,6 +224,29 @@ jobs:
           --enable CONFIG_FB_SIMPLE \
           --set-val CONFIG_LOG_BUF_SHIFT 20
 
+        # ---- sgm41510 充电 IC ----------------------------------------
+        # 这台机器的充电 IC 是 SGM41510，挂在 i2c5@11016000 地址 0x6b，
+        # 原厂 4.19 内核里有驱动（drivers/power/supply/mediatek/charger/
+        # sgm41510.c）。开源 5.10 仓库里对应的是 sgm415xx.c，源码在
+        # drivers/power/supply/，但 defconfig 里是 not set，所以一直没编。
+        #
+        # 依赖链（来自 drivers/power/supply/Kconfig、Makefile）：
+        #   CHARGER_SGM415XX  depends on MTK_CHARGER
+        #   MTK_CHARGER 会拉 mtk_charger_framework / mtk_pd_charging /
+        #   charger_class / adapter_class / mtk_charger_algorithm_class
+        #   （CONFIG_TCPC_CLASS=m 时还会加 mtk_pd_adapter）
+        #
+        # wt6670f.c 在仓库里不存在，但 sgm415xx.c 里所有 wt6670f_* 调用
+        # 都在 #ifdef CONFIG_MOTO_CHG_WT6670F_SUPPORT 内，所以不要开那个
+        # 开关就不会链接失败。
+        echo "=== enabling MTK charger framework + SGM415xx ==="
+        ./scripts/config \
+          --enable CONFIG_MTK_CHARGER \
+          --enable CONFIG_CHARGER_SGM415XX \
+          --enable CONFIG_MTK_CHARGER_TYPE_DETECT \
+          --enable CONFIG_REGULATOR
+        echo "  (MOTO_CHG_WT6670F_SUPPORT 故意不开: wt6670f.c 不在仓库里)"
+
         # EXTRA_FIRMWARE_DIR 必须指到真实目录，否则 Himax 固件编不进去。
         # 仓库里固件直接放在 firmware/ 下（不是 firmware/zpd1203/）。
         if [ -d firmware/zpd1203 ]; then
@@ -241,9 +264,15 @@ jobs:
         echo ""
         echo "=== verify the options actually stuck ==="
         for opt in CONFIG_FRAMEBUFFER_CONSOLE CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE \
-                   CONFIG_FB_SIMPLE CONFIG_VT_CONSOLE; do
+                   CONFIG_FB_SIMPLE CONFIG_VT_CONSOLE CONFIG_MTK_CHARGER \
+                   CONFIG_CHARGER_SGM415XX; do
           printf '  %s\n' "$(grep -E "^${opt}=|^# ${opt} is not set" .config || echo "${opt}=(absent)")"
         done
+
+        echo ""
+        echo "=== sgm415xx 是否会被编译 ==="
+        grep -n 'sgm415xx' drivers/power/supply/Makefile || echo "  [!] Makefile 里没有 sgm415xx"
+        test -f drivers/power/supply/sgm415xx.c && echo "  [ok] 源码存在" || echo "  [x] 源码缺失"
 
         echo ""
         echo "=== firmware dir ==="
