@@ -298,6 +298,26 @@ jobs:
         echo "--- sgm41510 节点 ---"
         grep -n "sgm41510\|bc12_sel" arch/arm64/boot/dts/mediatek/zpd1203-sgm41510.dtsi | head -20
 
+        # 立刻单独编译一次 DTB，把 dtc 的完整报错打出来。
+        # 之前整合到 Image.gz 一起编，make 只报一行
+        #   "scripts/Makefile.lib:374: ...dtb Error 1"
+        # 真正的 "Label or path xxx not found" 被吞掉了。
+        echo ""
+        echo "=== standalone DTB compile (to surface dtc errors) ==="
+        if ! make ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+               CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+               LOCALVERSION= mediatek/mt6768-zpd1203-minimal.dtb \
+               > /tmp/dtb.log 2>&1; then
+          echo "[x] DTB 编译失败，完整错误："
+          cat /tmp/dtb.log
+          echo ""
+          echo "=== 注入后的 minimal.dts 末尾 40 行 ==="
+          tail -40 arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dts
+          exit 1
+        fi
+        echo "[ok] DTB 编译通过"
+        ls -lh arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dtb
+
         # EXTRA_FIRMWARE_DIR 必须指到真实目录，否则 Himax 固件编不进去。
         # 仓库里固件直接放在 firmware/ 下（不是 firmware/zpd1203/）。
         if [ -d firmware/zpd1203 ]; then
