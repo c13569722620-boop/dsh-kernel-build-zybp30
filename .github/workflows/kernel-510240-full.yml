@@ -240,12 +240,21 @@ jobs:
         # 都在 #ifdef CONFIG_MOTO_CHG_WT6670F_SUPPORT 内，所以不要开那个
         # 开关就不会链接失败。
         echo "=== enabling MTK charger framework + SGM415xx ==="
+        # 两个开关都要开，作用不同：
+        #   CHARGER_SGM415XX        -> Makefile 里 obj-+= sgm415xx.o，真正编译驱动
+        #   MOTO_CHARGER_SGM415XX   -> 纯宏开关（Makefile 里没有条目），控制
+        #                              mtk_charger.c / mtk_basic_charger.c /
+        #                              mtk_chg_type_det.c 里的 #ifdef 分支。
+        #                              mtk_chg_type_det.c:69 就是靠它决定
+        #                              去找 "sgm4154x-charger" 还是 "ext_charger_type"。
         ./scripts/config \
           --enable CONFIG_MTK_CHARGER \
           --enable CONFIG_CHARGER_SGM415XX \
+          --enable CONFIG_MOTO_CHARGER_SGM415XX \
           --enable CONFIG_MTK_CHARGER_TYPE_DETECT \
           --enable CONFIG_REGULATOR
         echo "  (MOTO_CHG_WT6670F_SUPPORT 故意不开: wt6670f.c 不在仓库里)"
+        echo "  (MOTO_CHARGER_SGM415XX 必须开: mtk_chg_type_det.c 靠它选 bc12_psy)"
 
         # sgm415xx.c 无条件调用了 Charger_Detect_Init / Charger_Detect_Release，
         # 这两个符号只在 4.19 的 MTK charger 目录里定义，开源 5.10 仓库的
@@ -268,6 +277,21 @@ jobs:
         fi
         tail -4 "$MF"
         ls -l drivers/misc/mediatek/typec/tcpc/inc/tcpm.h 2>/dev/null || echo "  [!] tcpm.h 缺失"
+
+        # DTS: 把 sgm41510 节点加进去。
+        # 原厂节点在 /i2c5@11016000/sgm41510@6B，20 多个参数全部从
+        # 原厂 boot_a.img 的 DTB 里原样提取（大端序 cell 已正确解码）。
+        # bc12_sel = <2> 让 CTD 走 MTK_CTD_BY_EXTCHG 分支。
+        echo ""
+        echo "=== inject sgm41510 node into DTS ==="
+        python3 tools/gen_sgm_dtsi.py "$PWD/zpd1203-sgm41510.dtsi"
+        python3 tools/inject_sgm_dts.py \
+          arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dts \
+          "$PWD/zpd1203-sgm41510.dtsi"
+        echo "--- 注入后的 include 列表 ---"
+        grep -n '#include' arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dts
+        echo "--- sgm41510 节点 ---"
+        grep -n "sgm41510\|bc12_sel" arch/arm64/boot/dts/mediatek/zpd1203-sgm41510.dtsi | head -20
 
         # EXTRA_FIRMWARE_DIR 必须指到真实目录，否则 Himax 固件编不进去。
         # 仓库里固件直接放在 firmware/ 下（不是 firmware/zpd1203/）。
