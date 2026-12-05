@@ -161,10 +161,13 @@ def emit(name, val, prefix=None):
         flag = arr[2]
         fl = "GPIO_ACTIVE_HIGH" if flag == 0 else (
             "GPIO_ACTIVE_LOW" if flag == 1 else "GPIO_ACTIVE_HIGH")
-        return "%s %d %s" % (prefix, gpio, fl)
+        # 必须用尖括号包起来：phandle + cell 数组属于 < > 语法，
+        # 写成 "= &pio 26 GPIO_ACTIVE_HIGH" 会报
+        #   syntax error at 34.23-25  (dtc 在第 23 列那个 & 上卡住)
+        return "<%s %d %s>" % (prefix, gpio, fl)
     if name == "io-channels":
         arr = [struct.unpack(">I", val[i:i + 4])[0] for i in range(0, len(val), 4)]
-        return "%s %d" % (prefix, arr[1])
+        return "<%s %d>" % (prefix, arr[1])
     # 普通 cell
     if len(val) == 4:
         return "<0x%x>" % struct.unpack(">I", val)[0]
