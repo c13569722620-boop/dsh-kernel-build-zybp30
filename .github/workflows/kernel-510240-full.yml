@@ -308,13 +308,39 @@ jobs:
         cd kernel-source
         set -o pipefail
         export PATH="$CLANG_DIR:$PATH"
+        # 完整日志落盘，失败时把 error/undefined 段落单独打出来。
+        # 之前用 | tail -40 会把真正的编译错误切掉，只剩下一串
+        # "LLVM ERROR: IO failure on output stream: Broken pipe"，
+        # 那是管道被 tail 提前关掉导致的噪声，不是根因。
         make ARCH=arm64 LLVM=1 LLVM_IAS=1 \
           CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
           LOCALVERSION= \
           KCFLAGS="-Wno-error -Wno-unused-but-set-variable -Wno-array-bounds -Wno-misleading-indentation -Wno-format -Wno-enum-conversion -Wno-gnu-variable-sized-type-not-at-end -Wno-unaligned-access -Wno-strict-prototypes" \
-          -j$(nproc) Image.gz mediatek/mt6768-zpd1203-minimal.dtb 2>&1 | tail -40
+          -j$(nproc) Image.gz mediatek/mt6768-zpd1203-minimal.dtb \
+          > /tmp/kbuild.log 2>&1 || BUILD_FAIL=1
+
+        if [ -n "${BUILD_FAIL:-}" ]; then
+          echo "=== build failed, showing errors ==="
+          grep -nE "error:|Error [0-9]|undefined reference|No such file|fatal error" /tmp/kbuild.log \
+            | head -80 || true
+          echo ""
+          echo "=== last 60 lines ==="
+          tail -60 /tmp/kbuild.log
+          exit 1
+        fi
+
+        tail -20 /tmp/kbuild.log
         ls -lh arch/arm64/boot/Image.gz
         ls -lh arch/arm64/boot/dts/mediatek/mt6768-zpd1203-minimal.dtb
+
+        echo ""
+        echo "=== sgm415xx 是否真的编进了内核 ==="
+        if [ -f drivers/power/supply/sgm415xx.o ]; then
+          ls -lh drivers/power/supply/sgm415xx.o
+          strings drivers/power/supply/sgm415xx.o | grep -i "sgm415" | head -5
+        else
+          echo "  [!] sgm415xx.o 没有生成"
+        fi
 
     - name: Build kernel modules (vmlinux.symvers)
       run: |
