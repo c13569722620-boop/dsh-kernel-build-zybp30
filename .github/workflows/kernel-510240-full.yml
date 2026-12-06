@@ -269,6 +269,16 @@ jobs:
         python3 "$TOOLS/patch_sgm.py" drivers/power/supply/sgm415xx.c
         grep -n "Charger_Detect_Init\|Charger_Detect_Release" drivers/power/supply/sgm415xx.c | head
 
+        # mtk_charger.c:3483 是 Motorola 移植代码里的笔误：
+        #   static mmi_get_battery_age(void)     <- 少了返回类型
+        # clang 21 在 -Werror 下报
+        #   error: type specifier missing, defaults to 'int' [-Werror,-Wimplicit-int]
+        # 这是构建 #22 的实际失败点（DTB 那关已经过了）。
+        echo ""
+        echo "=== patch mtk_charger.c: fix missing return type ==="
+        python3 "$TOOLS/patch_mtk_charger.py" drivers/power/supply/mtk_charger.c
+        sed -n '3482,3484p' drivers/power/supply/mtk_charger.c
+
         # sgm415xx.c 还 include 了 "tcpm.h"，那个头在
         # drivers/misc/mediatek/typec/tcpc/inc/ 下，不在默认搜索路径。
         # 往 drivers/power/supply/Makefile 里补一条 ccflags-y。
