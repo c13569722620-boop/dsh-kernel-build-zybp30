@@ -37,7 +37,7 @@ import os
 import re
 import sys
 
-STUB = '''
+STUB = r'''
 /*
  * ZPD1203 5.10 兼容桩
  *
