@@ -278,12 +278,31 @@ jobs:
         #                              mtk_chg_type_det.c 里的 #ifdef 分支。
         #                              mtk_chg_type_det.c:69 就是靠它决定
         #                              去找 "sgm4154x-charger" 还是 "ext_charger_type"。
+        # TCPC_CLASS 必须是内建（=y），不能是 =m。
+        # 原因：drivers/power/supply/Makefile:126 是
+        #   ifneq ($(filter m y, $(CONFIG_TCPC_CLASS)),)
+        #     obj-$(CONFIG_MTK_CHARGER) += ... mtk_pd_adapter.o
+        # 成立就编 mtk_pd_adapter.o。defconfig 里 TCPC_CLASS=m 时这个条件
+        # 照样成立，于是 mtk_pd_adapter.o 被编进内建代码，但它引用的
+        # tcpm_*/tcpc_* 全在 tcpc_class.ko 里（=m 的模块）。编 Image.gz 时
+        # 只链接内建对象，模块符号拿不到 -> 16 个 undefined symbol。
+        # 把 TCPC_CLASS 转成 y，符号就都在内核里了。
+        # MTK_USB_TYPEC / USB_POWER_DELIVERY 也必须一起转 y，否则
+        # TCPC_CLASS=y 会 select 到没编进来的依赖。
+        #
+        # MOTO_CHG_TCMD_SUPPORT：mtk_charger.c:6634 调 moto_chg_tcmd_register()，
+        # 实现在 drivers/power/supply/moto_chg_tcmd.c:1215，由这个开关控制，
+        # defconfig 里是 not set。它是独立的 platform driver，直接打开。
         ./scripts/config \
           --enable CONFIG_MTK_CHARGER \
           --enable CONFIG_CHARGER_SGM415XX \
           --enable CONFIG_MOTO_CHARGER_SGM415XX \
           --enable CONFIG_MTK_CHARGER_TYPE_DETECT \
-          --enable CONFIG_REGULATOR
+          --enable CONFIG_REGULATOR \
+          --enable CONFIG_TCPC_CLASS \
+          --enable CONFIG_MTK_USB_TYPEC \
+          --enable CONFIG_USB_POWER_DELIVERY \
+          --enable CONFIG_MOTO_CHG_TCMD_SUPPORT
         echo "  (MOTO_CHG_WT6670F_SUPPORT 故意不开: wt6670f.c 不在仓库里)"
         echo "  (MOTO_CHARGER_SGM415XX 必须开: mtk_chg_type_det.c 靠它选 bc12_psy)"
 
@@ -324,6 +343,15 @@ jobs:
         python3 "$TOOLS/patch_attach_type.py" drivers/power/supply/sgm415xx.h
         grep -n "attach_type" drivers/power/supply/sgm415xx.h || \
           echo "  [ok] sgm415xx.h 里已无 attach_type 定义"
+
+        # aee_kernel_RT_Monitor_api_factory 属于 MTK 闭源 aee 模块，
+        # mtk_charger.h:661 只留了 extern 声明，整棵开源树里没有任何实现
+        # （GitHub code search total_count=0），也没有 Kconfig 开关。
+        # mtk_charger.c:4938 会无条件引用它，不补就 undefined symbol。
+        # 脚本同样是全树先搜实现，只在确实没有时才补空桩。
+        echo ""
+        echo "=== patch aee RT monitor stub (if missing) ==="
+        python3 "$TOOLS/patch_charger_link.py" "$PWD"
 
         # mtk_charger.c:3483 是 Motorola 移植代码里的笔误：
         #   static mmi_get_battery_age(void)     <- 少了返回类型
@@ -403,9 +431,20 @@ jobs:
         echo "=== verify the options actually stuck ==="
         for opt in CONFIG_FRAMEBUFFER_CONSOLE CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE \
                    CONFIG_FB_SIMPLE CONFIG_VT_CONSOLE CONFIG_MTK_CHARGER \
-                   CONFIG_CHARGER_SGM415XX; do
+                   CONFIG_CHARGER_SGM415XX CONFIG_TCPC_CLASS CONFIG_MTK_USB_TYPEC \
+                   CONFIG_USB_POWER_DELIVERY CONFIG_MOTO_CHG_TCMD_SUPPORT \
+                   CONFIG_KSU; do
           printf '  %s\n' "$(grep -E "^${opt}=|^# ${opt} is not set" .config || echo "${opt}=(absent)")"
         done
+
+        # TCPC_CLASS 必须是 y，否则 mtk_pd_adapter.o 会引用模块符号
+        # 导致 vmlinux 链接失败（构建 #24 的 16 个 undefined symbol）。
+        TCPC_VAL=$(grep -E "^CONFIG_TCPC_CLASS=" .config | cut -d= -f2)
+        echo "TCPC_CLASS=$TCPC_VAL (must be y)"
+        if [ "$TCPC_VAL" != "y" ]; then
+          echo "[x] CONFIG_TCPC_CLASS 不是 y，链接会失败；检查 Kconfig 依赖"
+          exit 1
+        fi
 
         echo ""
         echo "=== sgm415xx 是否会被编译 ==="
