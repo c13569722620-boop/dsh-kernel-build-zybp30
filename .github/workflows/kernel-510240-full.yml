@@ -296,9 +296,17 @@ jobs:
         # 否则会去找 kernel-source/tools/（不存在）。用 $GITHUB_WORKSPACE 定位仓库根。
         TOOLS="$GITHUB_WORKSPACE/tools"
 
-        echo "=== patch sgm415xx.c: add Charger_Detect_Init/Release stubs ==="
-        python3 "$TOOLS/patch_sgm.py" drivers/power/supply/sgm415xx.c
-        grep -n "Charger_Detect_Init\|Charger_Detect_Release" drivers/power/supply/sgm415xx.c | head
+        # 注意这里传了 $PWD 作为 srctree：脚本要全树搜 Charger_Detect_Init/
+        # Release 的实现，只在真的没有时才补桩。
+        # 之前只搜 drivers/power/supply/，漏掉了真实实现所在的
+        # drivers/misc/mediatek/usb20/musb_core.c:3125，于是多补了一份，
+        # 导致 vmlinux 链接时报 duplicate symbol。
+        echo "=== Charger_Detect_Init/Release: search whole tree first ==="
+        python3 "$TOOLS/patch_sgm.py" drivers/power/supply/sgm415xx.c "$PWD"
+        echo "--- 全树里 Charger_Detect 的实现位置 ---"
+        grep -rln "void Charger_Detect_Init" --include="*.c" drivers/ | head
+        grep -n "Charger_Detect_Init\|Charger_Detect_Release" \
+          drivers/power/supply/sgm415xx.c | head
 
         # sgm415xx.h:70 又定义了一遍 enum attach_type，而 mtk_charger.h:663
         # 已经有同名的一份。mtk_charger_intf.c 的 include 顺序是
