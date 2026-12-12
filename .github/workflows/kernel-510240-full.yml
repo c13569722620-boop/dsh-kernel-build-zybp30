@@ -492,7 +492,7 @@ jobs:
         echo "=== sgm415xx 是否真的编进了内核 ==="
         if [ -f drivers/power/supply/sgm415xx.o ]; then
           ls -lh drivers/power/supply/sgm415xx.o
-          strings drivers/power/supply/sgm415xx.o | grep -i "sgm415" | head -5
+          strings drivers/power/supply/sgm415xx.o | grep -i "sgm415" | head -5 || true
         else
           echo "  [!] sgm415xx.o 没有生成"
         fi
