@@ -39,7 +39,7 @@ def find_aee_definitions(srctree):
         r"^\s*(?:(?:void|int|static)\s+)*aee_kernel_RT_Monitor_api_factory\s*"
         r"\([^)]*\)\s*\{", re.M)
     for root, dirs, files in os.walk(srctree):
-        dirs[:] = [d for d in dirs if d not in {'.git', 'Documentation', 'tools', 'scripts'}]
+        dirs[:] = [d for d in dirs if d not in {'.git', 'Documentation', 'tools', 'scripts', 'monitor_hang'}]
         for fn in files:
             if not fn.endswith('.c'):
                 continue
